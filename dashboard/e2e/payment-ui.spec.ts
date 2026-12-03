@@ -90,6 +90,42 @@ test("el modal pide el concepto: el monto ya no lo decide", async ({ page }) => 
   expect(data!.concept).toBe("session");
 });
 
+test("con un mensual parcial, lo primero que se ofrece es completar el mes", async ({ page }) => {
+  const s = admin();
+  await s.from("players").delete().eq("dni", "99000805");
+  const { data, error } = await s.from("players").insert({
+    name: "Parcial", last_name: LAST, dni: "99000805", categories: ["cat-b"],
+    player_type: "player", trains: true, invitee: false,
+  }).select("id").single();
+  if (error) throw new Error(JSON.stringify(error));
+  const id = data!.id;
+  const day = new Date(`${fx.date}T12:00:00Z`).getUTCDay();
+  const { error: payError } = await s.from("payments").insert({
+    id: crypto.randomUUID(), player_id: id, registered_by: "__test", concept: "monthly",
+    month: fx.month, amount: 50000, slot_weekday: day === 0 ? 7 : day, slot_hour: 22,
+  });
+  if (payError) throw new Error(JSON.stringify(payError));
+
+  await page.request.post("/api/auth/dev");
+  const roster = await (await page.request.get(`/api/training-sessions/${fx.session}`)).json();
+  const me = roster.players.find((p: { id: string }) => p.id === id);
+  const remainder = me.month_preset - 50000;
+  expect(me.month_remainder).toBe(remainder);
+
+  await open(page);
+  await row(page, id).getByRole("button", { name: "+" }).click();
+  const modal = page.getByTestId("payment-modal");
+  // First of the options, and exactly what is missing.
+  await expect(modal.locator("button").first()).toHaveAttribute("data-testid", "pay-month-remainder");
+  await modal.getByTestId("pay-month-remainder").click();
+  await modal.getByRole("button", { name: "Confirmar" }).click();
+  await expect(modal).toHaveCount(0);
+
+  const { data: paid } = await s.from("payments")
+    .select("amount").eq("player_id", id).eq("concept", "monthly");
+  expect(paid!.reduce((sum, p) => sum + Number(p.amount), 0)).toBe(me.month_preset);
+});
+
 test("con deuda cerrada, lo único que se ofrece es saldarla", async ({ page }) => {
   // Closed debt means a month that already ended, so this has to be read from
   // a later month of the same period than the unpaid session.

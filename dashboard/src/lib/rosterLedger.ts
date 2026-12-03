@@ -44,6 +44,9 @@ export type LedgerExtras = {
   month_preset: number | null;
   /** Sessions in favour that month_preset already discounts. */
   month_credit: number;
+  /** What a partial monthly payment for this slot still needs to complete
+   * the month. Null when there is no partial to complete. */
+  month_remainder: number | null;
   /** What one session costs this player on its own. */
   session_preset: number | null;
   /** What the sessions still to come cost — this session included. Only for
@@ -74,6 +77,7 @@ export const LEDGER_DEFAULTS: LedgerExtras = {
   debt_months: [],
   month_preset: null,
   month_credit: 0,
+  month_remainder: null,
   session_preset: null,
   half_month_preset: null,
   owed_now: 0,
@@ -403,6 +407,11 @@ export async function ledgerExtrasFor(
         ? monthPrice
         : null,
       month_credit: monthCredit,
+      // Same check the payment route applies: a partial is completed to the
+      // exact month price, never extended.
+      month_remainder: chargedHere && monthPrice > 0 && monthlyPaid > 0 && monthlyPaid < monthPrice
+        ? monthPrice - monthlyPaid
+        : null,
       session_preset: chargedHere && rates.individual > 0 ? rates.individual : null,
       half_month_preset:
         chargedHere && !paidSomethingThisPeriod && stillToCome > 0 &&

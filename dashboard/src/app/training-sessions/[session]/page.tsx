@@ -43,6 +43,8 @@ type RosterPlayer = {
   month_preset: number | null;
   /** Sessions in favour the month preset already discounts. */
   month_credit: number;
+  /** What completes a partial monthly payment for this slot. */
+  month_remainder: number | null;
   session_preset: number | null;
   half_month_preset: number | null;
   owes_now: boolean | null;
@@ -700,6 +702,18 @@ function PaymentModal({
                 </button>
               ) : (
                 <>
+                  {/* A partial month already paid: what completes it goes
+                      first, since that is almost always what is collected. */}
+                  {player.month_remainder !== null && (
+                    <button
+                      data-testid="pay-month-remainder"
+                      style={button}
+                      onClick={() =>
+                        setChosen({ amount: player.month_remainder!, concept: "monthly" })}
+                    >
+                      Completar el mes · <strong>${formatArs(player.month_remainder)}</strong>
+                    </button>
+                  )}
                   {sessionPreset !== null && (
                     <button
                       data-testid="pay-session"
