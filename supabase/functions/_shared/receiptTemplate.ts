@@ -6,7 +6,7 @@
 export const ReceiptTemplateHeader = "Pago registrado";
 
 export const ReceiptTemplateBody =
-    "Hola! Te escribimos del club para avisarte que registramos en {{1}} un pago de {{2}}. " +
+    "Hola! Soy Tampi, el asistente del club 🤖 y fan de los Tampa Bay! Te aviso que registramos en {{1}} un pago de {{2}}. " +
     "Saldo pendiente de entrenamientos: {{3}}. " +
     "Si algo no coincide, respondé este mensaje y lo revisamos.";
 

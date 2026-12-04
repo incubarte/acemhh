@@ -7,7 +7,7 @@
 export const ReminderTemplateHeader = "Recordatorio del club";
 
 export const ReminderTemplateBody =
-    "Hola! Te escribimos del club porque {{1}} tiene un saldo pendiente de {{2}}. " +
+    "Hola! Soy Tampi, el asistente del club 🤖 y fan de los Tampa Bay! Te escribo porque {{1}} tiene un saldo pendiente de {{2}}. " +
     "Hoy hay entrenamiento y se puede regularizar ahí. " +
     "Si ya está pago, respondé este mensaje y lo revisamos.";
 

@@ -106,7 +106,7 @@ Deno.test("receiptPayload y renderReceipt: el template con sus tres parámetros"
         receiptPost("2026-11-12", renderReceipt(r.params)),
         "📤 Aviso de pago que le mandó el club el 12/11:\n\n" +
             "Pago registrado\n" +
-            "Hola! Te escribimos del club para avisarte que registramos en tu cuenta un pago de $30.000 (pago de deuda). " +
+            "Hola! Soy Tampi, el asistente del club 🤖 y fan de los Tampa Bay! Te aviso que registramos en tu cuenta un pago de $30.000 (pago de deuda). " +
             "Saldo pendiente de entrenamientos: $0. Si algo no coincide, respondé este mensaje y lo revisamos.",
     );
 });
