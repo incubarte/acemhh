@@ -260,7 +260,7 @@ En **WhatsApp Manager > Message templates**:
 - Cuerpo:
 
   ```
-  Hola! Soy Tampi, el asistente del club 🤖 y fan de los Tampa Bay! Te aviso que registramos en {{1}} un pago de {{2}}. Saldo pendiente de entrenamientos: {{3}}. Si algo no coincide, respondé este mensaje y lo revisamos.
+  Hola! Te escribimos del club para avisarte que registramos en {{1}} un pago de {{2}}. Saldo pendiente de entrenamientos: {{3}}. Si algo no coincide, respondé este mensaje y lo revisamos.
   ```
 
 - Ejemplos para la revisión: `{{1}}` = `tu cuenta`, `{{2}}` = `$35.000 (entrenamiento del 12/11)`, `{{3}}` = `$0`
