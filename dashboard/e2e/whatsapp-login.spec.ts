@@ -30,9 +30,9 @@ async function cleanup() {
 }
 
 /** Creates the Telegram-less test admin and returns their uuid. */
-async function createTestUser(): Promise<string> {
+async function createTestUser(groups: string[] = ["WHEEL"]): Promise<string> {
   const { data, error } = await admin().from("users")
-    .insert({ first_name: TEST_FIRST_NAME, groups: ["WHEEL"] })
+    .insert({ first_name: TEST_FIRST_NAME, groups })
     .select("id")
     .single();
   if (error) throw new Error("User insert failed: " + JSON.stringify(error));
@@ -94,4 +94,17 @@ test("un token con formato inválido es rechazado sin consultar la base", async 
     maxRedirects: 0,
   });
   expect(res.status()).toBe(400);
+});
+
+test("un usuario sin WHEEL ni ROOT no entra aunque tenga un link válido", async ({ page }) => {
+  const userId = await createTestUser([]);
+  const token = await mintToken(userId, 10 * 60 * 1000);
+
+  const res = await page.request.get(`/api/auth/whatsapp?token=${token}`, {
+    maxRedirects: 0,
+  });
+  expect(res.status()).toBe(403);
+
+  const me = await page.request.get("/api/me");
+  expect(me.status()).toBe(401);
 });

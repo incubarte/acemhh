@@ -54,6 +54,7 @@ import { applyStatus } from "./marks.ts";
 import { renderReminder } from "../_shared/reminderTemplate.ts";
 import { renderReceipt } from "../_shared/receiptTemplate.ts";
 import { CustomerWindowMs, downloadWhatsappMedia } from "../_lib/whatsapp.ts";
+import { canLogIn } from "./access.ts";
 
 const GraphVersionDefault = "v23.0";
 
@@ -92,6 +93,7 @@ type Incoming = {
 type Admin = {
     id: string;
     first_name: string;
+    groups: string[] | null;
 };
 
 /** A player linked to the sender's phone, with how the phone relates to them. */
@@ -333,7 +335,7 @@ async function claimMessage(incoming: Incoming): Promise<boolean> {
 async function lookupAdmin(waId: string): Promise<Admin | null> {
     const { data, error } = await supabaseAdmin
         .from("users")
-        .select("id,first_name")
+        .select("id,first_name,groups")
         .eq("phone", waId)
         .maybeSingle();
 
@@ -487,7 +489,7 @@ async function handleIncoming(incoming: Incoming) {
         sections.push(...reports.filter((r): r is string => r !== null));
     }
 
-    if (admin) {
+    if (admin && canLogIn(admin.groups)) {
         const loginSection = await mintLoginSection(admin);
         if (loginSection) sections.push(loginSection);
     }

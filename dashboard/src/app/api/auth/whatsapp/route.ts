@@ -45,6 +45,12 @@ export async function GET(req: Request) {
 
   if (userError) return new NextResponse(userError.message, { status: 500 });
   if (!user) return new NextResponse("User not found", { status: 401 });
+  // The bot only sends links to WHEEL and ROOT; this holds the line even if
+  // one ever reaches someone else.
+  const groups: string[] = user.groups ?? [];
+  if (!groups.some((g) => g === "WHEEL" || g === "ROOT")) {
+    return new NextResponse("Tu usuario no tiene acceso al dashboard.", { status: 403 });
+  }
 
   const cookieValue = makeSessionCookieValueFromUser({
     id: user.id,
@@ -52,7 +58,7 @@ export async function GET(req: Request) {
     last_name: user.last_name,
     username: user.tg_username,
     auth_date: Math.floor(Date.now() / 1000),
-    groups: user.groups ?? [],
+    groups,
   });
 
   (await cookies()).set("dash_session", cookieValue, {
