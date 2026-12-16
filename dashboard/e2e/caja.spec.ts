@@ -180,7 +180,8 @@ test("un pago de partido se elige de la agenda, día por día", async ({ page })
   await expect(day).toHaveText("Sábado 21/11");
   await page.getByRole("button", { name: "Día anterior" }).click();
   await page.getByRole("button", { name: "Día anterior" }).click();
-  await expect(day).toHaveText("Domingo 15/11");
+  // C21 era el 15/11 y se jugó el 7/12: el día con partidos anterior es el 14/11.
+  await expect(day).toHaveText("Sábado 14/11");
   await page.getByRole("button", { name: "Día siguiente" }).click();
 
   await options.filter({ hasText: "C24" }).click();

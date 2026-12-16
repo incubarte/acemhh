@@ -4,6 +4,7 @@ import { withPermission } from "@/lib/authMiddleware";
 import { todayBA } from "@/lib/trainingDay";
 import { feeStanding, TournamentConcepts, type TournamentConcept } from "@/lib/tournamentFees";
 import { feeKindOf, loadTeam, paymentsForTeams, registeredBy } from "@/lib/tournaments";
+import { PlayoffConcept } from "@/lib/playoffs";
 import { cleanNotes, duplicateResponse, recentDuplicate } from "@/lib/moneyWrites";
 
 // Registrar un pago de la cuota del torneo para un jugador del equipo.
@@ -20,20 +21,31 @@ export const POST = withPermission('api', '/api/torneos/pago', 'POST', async (se
     const body = await req.json() as {
       player_id?: string;
       amount?: number;
-      concept?: TournamentConcept;
+      concept?: TournamentConcept | typeof PlayoffConcept;
+      /** El partido de playoff que paga. Sólo con ese concepto. */
+      match_id?: string | null;
       notes?: string | null;
       confirm_duplicate?: boolean;
     };
     if (!body?.player_id || body?.amount === undefined) {
       return new NextResponse("Missing fields", { status: 400 });
     }
+    const concept = body.concept ?? "tournament";
+    const playoff = concept === PlayoffConcept;
+    if (!playoff && !(TournamentConcepts as readonly string[]).includes(concept)) {
+      return new NextResponse("Concepto inválido", { status: 400 });
+    }
+    // En un playoff, $0 es "fue y no trajo plata": queda debiendo ese partido.
     const amount = Number(body.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount < 0 || (amount === 0 && !playoff)) {
       return new NextResponse("Invalid amount", { status: 400 });
     }
-    const concept: TournamentConcept = body.concept ?? "tournament";
-    if (!(TournamentConcepts as readonly string[]).includes(concept)) {
-      return new NextResponse("Concepto inválido", { status: 400 });
+    const matchId = playoff ? (body.match_id ?? null) : null;
+    if (playoff && !matchId) {
+      return new NextResponse("Falta el partido de playoff", { status: 400 });
+    }
+    if (!playoff && body.match_id) {
+      return new NextResponse("Sólo un pago de playoff nombra un partido", { status: 400 });
     }
 
     const s = supabaseAdmin();
@@ -62,6 +74,18 @@ export const POST = withPermission('api', '/api/torneos/pago', 'POST', async (se
     }
 
     const today = todayBA().slice(0, 7);
+
+    if (matchId) {
+      const { data: match, error: matchError } = await s
+        .from("matches")
+        .select("id,stage,home_team_id,away_team_id")
+        .eq("id", matchId)
+        .maybeSingle();
+      if (matchError) return new NextResponse(matchError.message, { status: 500 });
+      if (!match || match.stage === null || ![match.home_team_id, match.away_team_id].includes(teamId)) {
+        return new NextResponse("Ese partido no es un playoff de este equipo", { status: 400 });
+      }
+    }
 
     if (concept === "tournament upfront") {
       const mine = (await paymentsForTeams(s, [teamId]))
@@ -96,6 +120,7 @@ export const POST = withPermission('api', '/api/torneos/pago', 'POST', async (se
       team_id: teamId,
       concept,
       amount,
+      match_id: matchId,
     })) {
       return duplicateResponse("un pago");
     }
@@ -108,6 +133,7 @@ export const POST = withPermission('api', '/api/torneos/pago', 'POST', async (se
       registered_by: registeredBy(sess),
       registered_by_user_id: sess.id,
       concept,
+      match_id: matchId,
       // El mes no dice a qué cuota va — eso lo decide el orden —, sólo cuándo
       // se cobró. La columna es obligatoria para todos los conceptos.
       month: today,

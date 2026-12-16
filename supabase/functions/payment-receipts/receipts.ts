@@ -73,6 +73,8 @@ export function paymentText(p: ReceiptPayment, tournamentName: string | null = n
                 return tournamentText(tournamentName, false);
             case "tournament upfront":
                 return tournamentText(tournamentName, true);
+            case "tournament playoff":
+                return "partido de playoff";
             default:
                 return null;
         }

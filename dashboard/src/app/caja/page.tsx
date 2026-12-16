@@ -34,6 +34,7 @@ const ConceptLabel: Record<string, string> = {
   "membership dues": "matrícula",
   tournament: "torneo",
   "tournament upfront": "torneo anticipado",
+  "tournament playoff": "playoff",
 };
 
 /** The payments behind a grouped entry, each with its note: at the arqueo,

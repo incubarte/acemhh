@@ -18,6 +18,14 @@ import {
 } from "@/lib/tournamentFees";
 import type { TeamDetail, TeamPlayer } from "../../../api/torneos/equipos/[team]/route";
 import { setActivityFocus } from "@/lib/activity";
+import {
+  owedPlayoffs,
+  PlayoffConcept,
+  playoffStatus,
+  type PlayoffMatch,
+  type PlayoffPayment,
+  type PlayoffStatus,
+} from "@/lib/playoffs";
 
 // Un equipo: sus jugadores y cómo viene cada uno con la cuota del torneo. Un
 // punto por mes dice de un vistazo qué pagó y qué falta; el + de la fila cobra
@@ -109,10 +117,134 @@ function FeeDots({ standing, size = 14, labels = false }: {
   );
 }
 
+// ---- La tortita de playoffs ----
+
+const PlayoffColor: Record<PlayoffStatus, string> = {
+  paid: "var(--acemhh-green)",
+  owed: "#e5484d",
+  none: "transparent",
+};
+
+const PlayoffWord: Record<PlayoffStatus, string> = {
+  paid: "pagó",
+  owed: "debe, no trajo dinero",
+  none: "sin pago",
+};
+
+function shortDate(iso: string): string {
+  const [, m, d] = iso.split("-");
+  return `${Number(d)}/${Number(m)}`;
+}
+
+/** Lo pagado por un partido, para el título de su porción. */
+function playoffTitle(m: PlayoffMatch, payments: PlayoffPayment[]): string {
+  const status = playoffStatus(payments, m.id);
+  const paid = payments.filter((p) => p.match_id === m.id).reduce((t, p) => t + p.amount, 0);
+  return `${m.code} · ${shortDate(m.played_on)} vs ${m.rival}: ${PlayoffWord[status]}` +
+    (status === "paid" ? ` $${formatArs(paid)}` : "");
+}
+
+/**
+ * Una porción por partido de playoff, en orden de fecha y en sentido horario
+ * desde arriba. El contorno y las divisiones se ven siempre, así una tortita
+ * vacía dice cuántos partidos hay; cada porción se pinta sola cuando se paga.
+ */
+function PlayoffPie({ matches, payments, size = 14, labels = false }: {
+  matches: PlayoffMatch[];
+  payments: PlayoffPayment[];
+  size?: number;
+  labels?: boolean;
+}) {
+  const n = matches.length;
+  const stroke = size >= 40 ? 2 : 1;
+  const c = size / 2;
+  const r = c - stroke / 2;
+  const at = (deg: number, radius = r): [number, number] => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [c + radius * Math.cos(a), c + radius * Math.sin(a)];
+  };
+  const line = "rgba(255,255,255,0.55)";
+  const paidCount = matches.filter((m) => playoffStatus(payments, m.id) === "paid").length;
+  return (
+    <svg
+      data-testid="playoff-pie"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={`Playoffs: ${paidCount} de ${n} pagos`}
+      style={{ display: "block", flexShrink: 0 }}
+    >
+      {matches.map((m, i) => {
+        const status = playoffStatus(payments, m.id);
+        const a0 = i * 360 / n;
+        const a1 = (i + 1) * 360 / n;
+        const [x0, y0] = at(a0);
+        const [x1, y1] = at(a1);
+        const d = n === 1
+          ? `M ${c - r},${c} a ${r},${r} 0 1,0 ${2 * r},0 a ${r},${r} 0 1,0 ${-2 * r},0 Z`
+          : `M ${c},${c} L ${x0},${y0} A ${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0},1 ${x1},${y1} Z`;
+        return (
+          <path
+            key={m.id}
+            data-testid="playoff-slice"
+            data-match={m.code}
+            data-status={status}
+            d={d}
+            fill={PlayoffColor[status]}
+          >
+            <title>{playoffTitle(m, payments)}</title>
+          </path>
+        );
+      })}
+      {n > 1 && matches.map((m, i) => {
+        const [x, y] = at(i * 360 / n);
+        return <line key={m.id} x1={c} y1={c} x2={x} y2={y} stroke={line} strokeWidth={stroke} />;
+      })}
+      <circle cx={c} cy={c} r={r} fill="none" stroke={line} strokeWidth={stroke} />
+      {labels && matches.map((m, i) => {
+        const [x, y] = at((i + 0.5) * 360 / n, n === 1 ? 0 : r * 0.6);
+        return (
+          <text
+            key={m.id}
+            x={x}
+            y={y}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontSize={size / 9}
+            fontWeight={600}
+            fill="#f3f7f4"
+          >
+            {m.code}
+          </text>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** La tortita con su etiqueta abajo, a la par de los puntos de los meses. */
+function PlayoffMark({ matches, payments }: { matches: PlayoffMatch[]; payments: PlayoffPayment[] }) {
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 2, flexShrink: 0 }}>
+      <PlayoffPie matches={matches} payments={payments} />
+      <span style={{ fontSize: "0.55rem", opacity: 0.55, lineHeight: 1 }}>PO</span>
+    </span>
+  );
+}
+
 /** Una línea: al día, debe tanto, saldado; o qué es el que no tiene cuota. */
-function standingLine(p: TeamPlayer): { text: string; color?: string } {
+function standingLine(p: TeamPlayer, playoffs: PlayoffMatch[]): { text: string; color?: string } {
   const s = p.standing;
   if (p.fee === "exempt") return { text: "arquero · no paga cuota" };
+  // Lo que debe de la cuota manda; si no, un playoff que quedó debiendo.
+  const owed = owedPlayoffs(playoffs, p.playoff_payments);
+  if (s.outstandingNow === 0 && owed.length > 0) {
+    return {
+      text: `debe playoff ${owed.map((m) => m.code).join(", ")}`,
+      color: "#f2c14e",
+    };
+  }
   if (p.fee === "substitute") {
     return { text: s.paid > 0 ? `suplente · pagó $${formatArs(s.paid)}` : "suplente · sin pagos" };
   }
@@ -129,12 +261,13 @@ function standingLine(p: TeamPlayer): { text: string; color?: string } {
 
 const PayButtonWidth = 36;
 
-function PlayerRow({ p, onOpen, onPay }: {
+function PlayerRow({ p, playoffs, onOpen, onPay }: {
   p: TeamPlayer;
+  playoffs: PlayoffMatch[];
   onOpen: (p: TeamPlayer) => void;
   onPay: (p: TeamPlayer) => void;
 }) {
-  const line = standingLine(p);
+  const line = standingLine(p, playoffs);
   return (
     <div
       data-testid="player-row"
@@ -177,6 +310,10 @@ function PlayerRow({ p, onOpen, onPay }: {
           </div>
         </div>
         {p.fee === "installments" && <FeeDots standing={p.standing} />}
+        {/* El arquero tampoco paga los playoffs. */}
+        {p.fee !== "exempt" && playoffs.length > 0 && (
+          <PlayoffMark matches={playoffs} payments={p.playoff_payments} />
+        )}
       </div>
       {/* Cobrar sin pasar por el detalle: lo más frecuente, al alcance. */}
       {p.fee !== "exempt"
@@ -271,7 +408,7 @@ function Drawer({ open, onClosed, onBackdrop, children, testId }: {
   );
 }
 
-function PlayerSheet({ p, onPay }: { p: TeamPlayer; onPay: () => void }) {
+function PlayerSheet({ p, playoffs, onPay }: { p: TeamPlayer; playoffs: PlayoffMatch[]; onPay: () => void }) {
   const s = p.standing;
   const num: React.CSSProperties = { fontVariantNumeric: "tabular-nums", textAlign: "right" };
   const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" };
@@ -340,12 +477,56 @@ function PlayerSheet({ p, onPay }: { p: TeamPlayer; onPay: () => void }) {
         </>
       )}
 
+      {p.fee !== "exempt" && playoffs.length > 0 && (
+        <>
+          <div style={heading}>Playoffs</div>
+          <div data-testid="playoff-detail" style={{ display: "flex", gap: 16, alignItems: "center" }}>
+            <PlayoffPie matches={playoffs} payments={p.playoff_payments} size={84} labels />
+            <div style={{ flex: 1, minWidth: 0, fontSize: "0.85rem" }}>
+              {playoffs.map((m) => {
+                const status = playoffStatus(p.playoff_payments, m.id);
+                const paid = p.playoff_payments
+                  .filter((x) => x.match_id === m.id)
+                  .reduce((t, x) => t + x.amount, 0);
+                return (
+                  <div key={m.id} style={row}>
+                    <span>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          width: 9,
+                          height: 9,
+                          marginRight: 6,
+                          borderRadius: 2,
+                          background: PlayoffColor[status],
+                          border: "1px solid rgba(255,255,255,0.5)",
+                        }}
+                      />
+                      {m.code} <span style={{ opacity: 0.6 }}>{shortDate(m.played_on)}</span>
+                    </span>
+                    <span style={{ ...num, color: status === "owed" ? "#f2c14e" : undefined }}>
+                      {status === "paid" ? `$${formatArs(paid)}` : status === "owed" ? "debe" : "—"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+
       <div style={heading}>Pagos</div>
-      {p.payments.length === 0 ? (
+      {p.payments.length === 0 && p.playoff_payments.length === 0 ? (
         <p style={{ margin: 0, fontSize: "0.85rem" }}>Sin pagos registrados.</p>
       ) : (
         <div data-testid="payment-list" style={{ fontSize: "0.85rem" }}>
-          {[...p.payments].reverse().map((pay) => (
+          {[
+            ...p.payments.map((x) => ({ ...x, label: x.concept === "tournament upfront" ? " (anticipado)" : "" })),
+            ...p.playoff_payments.map((x) => ({
+              ...x,
+              label: ` (playoff ${playoffs.find((m) => m.id === x.match_id)?.code ?? ""}${x.amount === 0 ? ", debe" : ""})`,
+            })),
+          ].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((pay) => (
             <div key={pay.id} style={row}>
               <span style={{ opacity: 0.85 }}>
                 {formatWhen(pay.created_at)}
@@ -358,7 +539,7 @@ function PlayerSheet({ p, onPay }: { p: TeamPlayer; onPay: () => void }) {
               </span>
               <span style={num}>
                 ${formatArs(pay.amount)}
-                {pay.concept === "tournament upfront" ? " (anticipado)" : ""}
+                {pay.label}
               </span>
             </div>
           ))}
@@ -387,12 +568,19 @@ function PlayerSheet({ p, onPay }: { p: TeamPlayer; onPay: () => void }) {
 
 // ---- El pago ----
 
-type Choice = { amount: number; concept: TournamentConcept; notes?: string };
+type Choice = {
+  amount: number;
+  concept: TournamentConcept | typeof PlayoffConcept;
+  /** El partido que paga, en un pago de playoff. */
+  match?: PlayoffMatch;
+  notes?: string;
+};
 
 // Sin botones de cancelar ni de volver: tocar afuera cierra el popup. La
 // pantalla se usa cobrando en fila, y cada toque de más cuesta.
-function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, busy, error }: {
+function PaymentModal({ p, playoffs, upfrontPrice, substitutePrice, onClose, onConfirm, busy, error }: {
   p: TeamPlayer;
+  playoffs: PlayoffMatch[];
   upfrontPrice: number | null;
   substitutePrice: number | null;
   onClose: () => void;
@@ -407,6 +595,9 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
   // campo, corto, con su OK al lado.
   const [customOpen, setCustomOpen] = useState(false);
   const [custom, setCustom] = useState("");
+  // Un playoff elegido, a la espera del monto que define el cobrador.
+  const [playoff, setPlayoff] = useState<PlayoffMatch | null>(null);
+  const [playoffAmount, setPlayoffAmount] = useState("");
 
   const nextMonth = s.installments.find((i) => i.paid < i.amount)?.month;
   const suggestedLabel = s.outstandingNow > 0
@@ -430,12 +621,31 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
     textAlign: "left",
   };
 
+  // "30" quiere decir 30k: acá los montos son miles.
+  const thousands = (text: string): number | null => {
+    const value = parseInt(text, 10);
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return value < 1000 ? value * 1000 : value;
+  };
+
   const submitCustom = () => {
-    let value = parseInt(custom, 10);
-    if (!Number.isFinite(value) || value <= 0) return;
-    // "30" quiere decir 30k: acá los montos son miles.
-    if (value < 1000) value = value * 1000;
-    setChosen({ amount: value, concept: "tournament" });
+    const value = thousands(custom);
+    if (value !== null) setChosen({ amount: value, concept: "tournament" });
+  };
+
+  const submitPlayoff = () => {
+    const value = thousands(playoffAmount);
+    if (value !== null && playoff) setChosen({ amount: value, concept: PlayoffConcept, match: playoff });
+  };
+
+  const input: React.CSSProperties = {
+    flex: 1,
+    minWidth: 0,
+    padding: "12px",
+    borderRadius: 8,
+    border: "1px solid rgba(255,255,255,0.2)",
+    background: "rgba(255,255,255,0.06)",
+    color: "inherit",
   };
 
   return (
@@ -469,7 +679,43 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
             {p.last_name}, {p.name}
           </p>
 
-          {chosen === null ? (
+          {chosen === null && playoff !== null ? (
+            // El monto lo define quien cobra: el partido dividido entre los que
+            // fueron. Si no trajo plata, queda registrado que lo debe.
+            <div data-testid="playoff-step" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
+              <p style={{ margin: 0, fontSize: "0.9rem", opacity: 0.8 }}>
+                Playoff {playoff.code} · {shortDate(playoff.played_on)} vs {playoff.rival}
+              </p>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  data-testid="playoff-amount"
+                  type="number"
+                  inputMode="numeric"
+                  autoFocus
+                  placeholder="Monto"
+                  value={playoffAmount}
+                  onChange={(e) => setPlayoffAmount(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") submitPlayoff(); }}
+                  style={input}
+                />
+                <button
+                  data-testid="playoff-ok"
+                  className="btnPrimary"
+                  disabled={!playoffAmount.trim()}
+                  onClick={submitPlayoff}
+                >
+                  OK
+                </button>
+              </div>
+              <button
+                data-testid="playoff-owed"
+                style={{ ...button, borderColor: "rgba(229,72,77,0.5)" }}
+                onClick={() => setChosen({ amount: 0, concept: PlayoffConcept, match: playoff })}
+              >
+                Jugador debe, no trajo dinero
+              </button>
+            </div>
+          ) : chosen === null ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
               {p.fee === "substitute"
                 ? (substitutePrice !== null && (
@@ -507,6 +753,25 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
                     )}
                   </>
                 )}
+              {playoffs.map((m) => {
+                const status = playoffStatus(p.playoff_payments, m.id);
+                return (
+                  <button
+                    key={m.id}
+                    data-testid="pay-playoff"
+                    data-match={m.code}
+                    style={button}
+                    onClick={() => { setPlayoff(m); setPlayoffAmount(""); }}
+                  >
+                    Playoff {m.code} · {shortDate(m.played_on)} vs {m.rival}
+                    {status !== "none" && (
+                      <span style={{ display: "block", fontSize: "0.75rem", opacity: 0.65 }}>
+                        {status === "paid" ? "ya tiene un pago" : "lo debe"}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
               {!customOpen
                 ? (
                   <button
@@ -528,15 +793,7 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
                       value={custom}
                       onChange={(e) => setCustom(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") submitCustom(); }}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        padding: "12px",
-                        borderRadius: 8,
-                        border: "1px solid rgba(255,255,255,0.2)",
-                        background: "rgba(255,255,255,0.06)",
-                        color: "inherit",
-                      }}
+                      style={input}
                     />
                     <button
                       data-testid="custom-ok"
@@ -552,10 +809,13 @@ function PaymentModal({ p, upfrontPrice, substitutePrice, onClose, onConfirm, bu
           ) : (
             <div style={{ marginTop: 14 }}>
               <p style={{ margin: 0, fontSize: "1.6rem", fontWeight: 700 }}>
-                ${formatArs(chosen.amount)}
+                {chosen.match && chosen.amount === 0 ? "Debe" : `$${formatArs(chosen.amount)}`}
               </p>
               <p style={{ margin: "4px 0 0", opacity: 0.75, fontSize: "0.9rem" }}>
-                {chosen.concept === "tournament upfront"
+                {chosen.match
+                  ? `Playoff ${chosen.match.code} · ${shortDate(chosen.match.played_on)} vs ${chosen.match.rival}` +
+                    (chosen.amount === 0 ? " · no trajo dinero" : "")
+                  : chosen.concept === "tournament upfront"
                   ? "Torneo completo por anticipado"
                   : p.fee === "substitute"
                   ? "Pago de suplente"
@@ -657,6 +917,7 @@ function TeamContent() {
         player_id: paying.id,
         amount: choice.amount,
         concept: choice.concept,
+        match_id: choice.match?.id ?? null,
         notes: choice.notes?.trim() || null,
       });
       // No se mandó: era el mismo pago registrado dos veces.
@@ -669,7 +930,9 @@ function TeamContent() {
       // Registrado: de vuelta a la lista, listo para el siguiente jugador.
       setPayingId(null);
       closeDrawer();
-      setToast(`✓ Pago de $${formatArs(choice.amount)} registrado`);
+      setToast(choice.match && choice.amount === 0
+        ? `✓ Queda debiendo el playoff ${choice.match.code}`
+        : `✓ Pago de $${formatArs(choice.amount)} registrado`);
     } catch (e: unknown) {
       setPayError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -685,6 +948,7 @@ function TeamContent() {
           <PlayerRow
             key={p.id}
             p={p}
+            playoffs={detail.playoffs}
             onOpen={(pl) => openDrawer(pl.id)}
             onPay={(pl) => { setPayError(null); setPayingId(pl.id); }}
           />
@@ -748,6 +1012,7 @@ function TeamContent() {
         >
           <PlayerSheet
             p={selected}
+            playoffs={detail.playoffs}
             onPay={() => { setPayError(null); setPayingId(selected.id); }}
           />
         </Drawer>
@@ -755,6 +1020,7 @@ function TeamContent() {
       {paying && (
         <PaymentModal
           p={paying}
+          playoffs={detail.playoffs}
           upfrontPrice={detail.category.upfront_price}
           substitutePrice={detail.category.substitute_price}
           onClose={() => setPayingId(null)}

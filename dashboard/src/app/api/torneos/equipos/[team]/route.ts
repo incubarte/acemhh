@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { withPermission } from "@/lib/authMiddleware";
 import { todayBA } from "@/lib/trainingDay";
 import { feeStanding, type FeeStanding, type Installment } from "@/lib/tournamentFees";
+import { playoffPaymentsByPlayer, playoffsForTeam, type PlayoffMatch, type PlayoffPayment } from "@/lib/playoffs";
 import { feeKindOf, loadTeam, memberKey, paymentsByMember, paymentsForTeams, waiversByMember, type FeeKind, type TeamPaymentRow } from "@/lib/tournaments";
 
 export type TeamPlayer = {
@@ -15,6 +16,8 @@ export type TeamPlayer = {
   fee: FeeKind;
   standing: FeeStanding;
   payments: Omit<TeamPaymentRow, "player_id" | "team_id">[];
+  /** Lo que pagó por cada playoff: aparte de la cuota, que nunca los suma. */
+  playoff_payments: PlayoffPayment[];
 };
 
 export type TeamDetail = {
@@ -30,6 +33,8 @@ export type TeamDetail = {
   };
   /** YYYY-MM, hoy en Buenos Aires. */
   today: string;
+  /** Los partidos de playoff del equipo, por fecha: una porción cada uno. */
+  playoffs: PlayoffMatch[];
   players: TeamPlayer[];
 };
 
@@ -43,12 +48,14 @@ export const GET = withPermission('api', '/api/torneos/equipos', 'GET', async (_
     const head = await loadTeam(s, teamId);
     if (!head) return new NextResponse("Equipo inexistente", { status: 404 });
 
-    const [membersRes, payments, waivers] = await Promise.all([
+    const [membersRes, payments, waivers, playoffs, playoffPayments] = await Promise.all([
       s.from("team_players")
         .select("player_id,role,players(id,name,last_name,player_type)")
         .eq("team_id", teamId),
       paymentsForTeams(s, [teamId]),
       waiversByMember(s, [teamId]),
+      playoffsForTeam(s, teamId),
+      playoffPaymentsByPlayer(s, teamId),
     ]);
     if (membersRes.error) return new NextResponse(membersRes.error.message, { status: 500 });
 
@@ -81,6 +88,7 @@ export const GET = withPermission('api', '/api/torneos/equipos', 'GET', async (_
           payments: mine.map(({ id, amount, concept, notes, created_at, registered_by }) => ({
             id, amount, concept, notes, created_at, registered_by,
           })),
+          playoff_payments: playoffPayments.get(String(m.player_id)) ?? [],
         };
       })
       // Titulares primero; dentro de cada grupo, por apellido.
@@ -90,7 +98,7 @@ export const GET = withPermission('api', '/api/torneos/equipos', 'GET', async (_
           : a.role === "starter" ? -1 : 1
       );
 
-    const detail: TeamDetail = { ...head, today, players };
+    const detail: TeamDetail = { ...head, today, playoffs, players };
     return NextResponse.json(detail);
   } catch (e) {
     console.error(e);

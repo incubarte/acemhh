@@ -87,7 +87,9 @@ export const GET = withPermission('api', '/api/caja', 'GET', async (sess, req) =
     // just never enter a caja.
     s.from("payments")
       .select("id,player_id,registered_by_user_id,amount,created_at,slot_weekday,slot_hour,concept,is_cash,notes")
-      .not("registered_by_user_id", "is", null),
+      .not("registered_by_user_id", "is", null)
+      // A $0 playoff payment marks a debt; no money changed hands.
+      .gt("amount", 0),
     s.from("incomes").select("received_by,amount,concept,notes,created_at"),
     s.from("expenses").select("paid_by,amount,concept,notes,is_cash,created_at,teams(name),matches(code,played_on)"),
     s.from("cash_handoffs").select("id,amount,from_user,to_user,created_at,accepted_at"),

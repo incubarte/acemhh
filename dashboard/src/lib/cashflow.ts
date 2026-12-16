@@ -64,7 +64,9 @@ export const IncomeKinds: readonly IncomeKind[] = ["training", "dues", "tourname
 
 export function incomeKind(concept: string | undefined): IncomeKind {
   if (concept === "membership dues") return "dues";
-  if (concept === "tournament" || concept === "tournament upfront") return "tournament";
+  if (concept === "tournament" || concept === "tournament upfront" || concept === "tournament playoff") {
+    return "tournament";
+  }
   return "training";
 }
 
